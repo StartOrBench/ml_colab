@@ -31,8 +31,8 @@ The model uses **3-week rolling windows** (prior weeks only, no data leakage) ac
 - **Baseline comparison:** player's own 3-week PPR rolling average
 
 ### Inference + DB Write
-- `predict_wr(player_name, season, week)` — single-player prediction with console output
-- Batch mode: pulls all WRs from the `nfl_players` DB table, runs predictions, and updates `nfl_player_projected_stats.proj_points` for the target week
+- `predict_<pos>(player_name, season, week)` — single-player prediction with console output (`predict_wr`, `predict_rb`, `predict_qb`, `predict_te`, `predict_k`)
+- Batch mode: pulls all players at that position from the `nfl_players` DB table, runs predictions, and updates `nfl_player_projected_stats.proj_points` for the target week
 
 ---
 
@@ -52,23 +52,35 @@ Run cells top to bottom in any Jupyter environment. Developed and tested in Goog
 
 ## Current State
 
-**WR pipeline is complete end-to-end:**
+**All five position notebooks are code-complete, following the WR blueprint:**
 - Data pull → feature engineering → rolling windows → model training → single-player demo → batch DB write
 
-**Remaining positions (RB, TE, QB, K) are split but not yet trained/evaluated.** Each will need position-specific feature vectors and defensive strength metrics (e.g., rush yards allowed for RB, sack rate / pressure rate for QB).
+| Notebook | Position | Feature groups | Status |
+|---|---|---|---|
+| `WR_ml_apr_21.ipynb` | WR | player receiving form, WR-defense allowed, team QB context | Trained & evaluated (RMSE vs. baseline) |
+| `RB_ml_apr_21.ipynb` | RB | player rush+rec form, RB-defense allowed, team rush context, team QB context | Built, not yet executed against live data |
+| `QB_ml.ipynb` | QB | completion %, sack rate (pressure proxy), passing+rushing form, QB-defense allowed, receiver-corps PPR proxy | Built, not yet executed against live data |
+| `TE_ml.ipynb` | TE | player receiving form, **TE-specific** defense allowed, team QB context | Built, not yet executed against live data |
+| `K_ml.ipynb` | K | FG/XP form, FG%, **team offensive TDs** (opportunity proxy — see note below) | Built, not yet executed against live data |
+
+None of the four newer notebooks have been run in Colab yet — they need a live Spark session, `nflreadpy` pull, and the `RAILWAY_PUBLIC_URL` secret to produce real RMSE numbers. Structurally they mirror WR/RB: same `RandomForestRegressor` hyperparameters, same 2020–2022/2023/2024 train/val/test split, same `predict_<pos>()` + batch-DB-write cells.
+
+**K notebook data gap:** the roadmap called for distance-bucketed FG% and game context (dome/outdoor, wind, score differential). None of that is in the current `nflreadpy.load_player_stats` pull — it would need a schedule/weather join that doesn't exist yet. `K_ml.ipynb` uses the FG/XP columns that are actually available, plus a team-offensive-TDs rolling average as an opportunity-volume proxy, and flags the gap in a markdown cell rather than fabricating columns.
+
+**QB notebook data gap:** true EPA and pressure rate need play-by-play data, which this pipeline doesn't ingest. `QB_ml.ipynb` uses sack rate (`sacks / (attempts + sacks)`) as the pressure/OL-quality proxy instead, and a team WR+TE rolling-PPR average as the receiver-quality proxy.
 
 ---
 
 ## Roadmap
 
-### Stage 1 — Complete Remaining Positions
+### Stage 1 — Complete Remaining Positions ✅ notebooks built
 Follow the WR blueprint for each remaining position:
-- **RB:** rush yards, carries, rush TDs, target share (receiving role), OL strength proxy
-- **TE:** mirrors WR feature set with TE-specific defensive coverage metrics
-- **QB:** completion %, EPA, pressure rate, OL sack rate, receiver quality proxy
-- **K:** distance-bucketed FG%, game context (dome/outdoor, wind, score differential)
+- **RB:** rush yards, carries, rush TDs, target share (receiving role), team rush context as an OL-strength proxy — *done*
+- **TE:** mirrors WR feature set with TE-specific defensive coverage metrics — *done*
+- **QB:** completion %, sack rate as pressure proxy, receiver-corps PPR as receiver-quality proxy — *done* (EPA/true pressure rate deferred, needs play-by-play data)
+- **K:** FG/XP form + team-offensive-TDs opportunity proxy — *done* (distance-bucketed FG% and weather/dome context deferred, needs a schedule/weather data source)
 
-Each position gets its own `RandomForestRegressor` trained on position-filtered data and its own defensive-strength rolling window.
+Next up: run each new notebook end-to-end in Colab to get real RMSE-vs-baseline numbers, the same way WR was validated.
 
 ### Stage 2 — Automated Weekly Pipeline
 Automate the full cycle so projections update every week without manual notebook runs:
@@ -86,7 +98,11 @@ Replace manual pulls with AI-assisted or scheduled web scrapers that can fetch i
 
 ```
 ml_colab/
-├── WR_ml_apr_21.ipynb   # Main notebook (WR pipeline, complete)
+├── WR_ml_apr_21.ipynb   # WR pipeline — trained & evaluated
+├── RB_ml_apr_21.ipynb   # RB pipeline — built, not yet executed
+├── QB_ml.ipynb          # QB pipeline — built, not yet executed
+├── TE_ml.ipynb          # TE pipeline — built, not yet executed
+├── K_ml.ipynb           # K pipeline — built, not yet executed
 ├── nfl_stats/           # Raw CSVs: YEAR/WEEK/HOME_vs_AWAY.csv (gitignored)
 └── README.md
 ```
